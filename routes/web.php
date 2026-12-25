@@ -28,8 +28,25 @@ Route::middleware('auth')->group(function () {
     Route::get('/pos', [PosController::class, 'index'])
         ->name('pos');
 
-    Route::get('/products', [ProductController::class, 'index'])
-        ->name('products');
+    Route::prefix('products')->name('products.')->group(function () {
+        Route::redirect('/', '/products/list');
+
+        Route::get('/list', [ProductController::class, 'index'])
+            ->name('list');
+
+        Route::get('/item', [ProductController::class, 'create'])
+            ->name('item.create');
+
+        Route::get('/item/{id}', [ProductController::class, 'edit'])
+            ->whereNumber('id')
+            ->name('item.edit');
+
+        // Uncomment once your Product model & migration are ready:
+        // Route::post('/item', [ProductController::class, 'store'])->name('item.store');
+        // Route::put('/item/{id}', [ProductController::class, 'update'])->whereNumber('id')->name('item.update');
+        // Route::delete('/item/{id}', [ProductController::class, 'destroy'])->whereNumber('id')->name('item.destroy');
+    });
+
 
     Route::get('/inventory', [InventoryController::class, 'index'])
         ->name('inventory');
