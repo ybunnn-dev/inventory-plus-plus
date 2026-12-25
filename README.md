@@ -1,58 +1,258 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Inventory Plus Plus
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A Laravel application development setup guide for Windows 11 using XAMPP, Composer, Node.js, NPM, and Git.
 
-## About Laravel
+## 1. Prerequisites
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Install the following tools before setting up the project:
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+| Tool | Purpose |
+|---|---|
+| Git | Clone the repository |
+| XAMPP | PHP and MySQL |
+| Composer | PHP dependency management |
+| Node.js (LTS) | JavaScript runtime |
+| NPM | Frontend dependency management |
+| VS Code | Code editor |
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+### PHP Requirements
 
-## Learning Laravel
+Use a PHP version supported by the project's Composer dependencies.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+For the current `composer.lock`, PHP 8.4 is recommended.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Check your PHP version:
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```powershell
+php -v
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Check Composer:
 
-## Contributing
+```powershell
+composer -V
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Check Node.js and NPM:
 
-## Code of Conduct
+```powershell
+node -v
+npm -v
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## 2. Configure PHP Extensions
 
-## Security Vulnerabilities
+Open your XAMPP PHP configuration:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```text
+C:\xampp\php\php.ini
+```
 
-## License
+Make sure these extensions are enabled:
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```ini
+extension=curl
+extension=fileinfo
+extension=mbstring
+extension=openssl
+extension=pdo_mysql
+extension=zip
+```
+
+Remove the semicolon (`;`) if an extension is commented out.
+
+Save the file.
+
+Verify ZIP is enabled:
+
+```powershell
+php -m | findstr zip
+```
+
+Expected output:
+
+```text
+zip
+```
+
+## 3. Clone the Repository
+
+Open PowerShell or the VS Code terminal.
+
+Navigate to your development directory:
+
+```powershell
+cd C:\Users\User\Projects
+```
+
+Clone the repository:
+
+```powershell
+git clone YOUR_REPOSITORY_URL
+```
+
+Enter the project directory:
+
+```powershell
+cd inventory-plus-plus
+```
+
+## 4. Install PHP Dependencies
+
+Install the packages specified in `composer.lock`:
+
+```powershell
+composer install
+```
+
+**Important:** Use `composer install`, not `composer update`, to preserve the project's locked dependency versions.
+
+## 5. Configure Environment Variables
+
+Create your local environment file:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Open `.env` and configure:
+
+```env
+APP_NAME="Inventory Plus Plus"
+APP_ENV=local
+APP_DEBUG=true
+APP_URL=http://127.0.0.1:8000
+
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=inventory_plus_plus
+DB_USERNAME=root
+DB_PASSWORD=
+```
+
+Adjust the database credentials according to your local XAMPP configuration.
+
+## 6. Generate Application Key
+
+Run:
+
+```powershell
+php artisan key:generate
+```
+
+This generates the application's encryption key in your local `.env` file.
+
+## 7. Create the MySQL Database
+
+1. Open XAMPP Control Panel.
+2. Start Apache (if you need phpMyAdmin).
+3. Start MySQL.
+4. Open phpMyAdmin:
+
+   http://localhost/phpmyadmin
+
+5. Click **New**.
+6. Create a database named:
+
+```text
+inventory_plus_plus
+```
+
+Make sure the database name matches `DB_DATABASE` in your `.env`.
+
+## 8. Install Frontend Dependencies
+
+Install the Node.js packages:
+
+```powershell
+npm install
+```
+
+Build the frontend assets:
+
+```powershell
+npm run build
+```
+
+For frontend development, you can use `npm run dev` later.
+
+## 9. Run Database Migrations
+
+Run Laravel migrations:
+
+```powershell
+php artisan migrate
+```
+
+If everything is configured correctly, Laravel will create the required database tables.
+
+To check migration status:
+
+```powershell
+php artisan migrate:status
+```
+
+## Setup Complete!
+
+Your local Laravel project should now have:
+
+- PHP dependencies installed.
+- Environment variables configured.
+- Application key generated.
+- MySQL database connected.
+- Frontend dependencies installed.
+- Database migrations executed.
+
+## Troubleshooting
+
+### Composer cannot find vendor/autoload.php
+
+Run:
+
+```powershell
+composer install
+```
+
+### ZIP extension is missing
+
+Enable this in `C:\xampp\php\php.ini`:
+
+```ini
+extension=zip
+```
+
+Restart your terminal and try again.
+
+### PHP version incompatibility
+
+Check:
+
+```powershell
+php -v
+```
+
+Use a PHP version compatible with the project's `composer.lock`.
+
+### Database connection error
+
+Check that:
+
+- XAMPP MySQL is running.
+- Database name matches `.env`.
+- Database username and password are correct.
+- MySQL port is correct.
+
+### NPM command is blocked in PowerShell
+
+If PowerShell reports that `npm.ps1` cannot be loaded, run:
+
+```powershell
+npm.cmd install
+```
+
+Or configure your PowerShell execution policy appropriately.
+
+---
+
+**Note:** Never commit your `.env` file, `vendor/` directory, or `node_modules/` directory to GitHub. Keep your local credentials and configuration private.
