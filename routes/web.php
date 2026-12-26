@@ -9,6 +9,8 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\HistoryController;
 use App\Http\Controllers\CreditController;
+use App\Http\Controllers\ProductEntryController;
+use App\Http\Controllers\ProductViewController;
 
 
 Route::get('/', function () {
@@ -31,22 +33,45 @@ Route::middleware('auth')->group(function () {
     Route::prefix('products')->name('products.')->group(function () {
         Route::redirect('/', '/products/list');
 
-        Route::get('/list', [ProductController::class, 'index'])
+        // Viewing (GET)
+        Route::get('/list', [ProductViewController::class, 'index'])
             ->name('list');
 
-        Route::get('/item', [ProductController::class, 'create'])
+        Route::get('/item', [ProductViewController::class, 'create'])
             ->name('item.create');
 
-        Route::get('/item/{id}', [ProductController::class, 'edit'])
-            ->whereNumber('id')
+        Route::get('/{product}/image', [ProductViewController::class, 'image'])
+            ->whereUuid('product')
+            ->name('image');
+
+        Route::get('/{id}', [ProductViewController::class, 'info'])
+            ->whereUuid('id')
             ->name('item.edit');
 
-        // Uncomment once your Product model & migration are ready:
-        // Route::post('/item', [ProductController::class, 'store'])->name('item.store');
-        // Route::put('/item/{id}', [ProductController::class, 'update'])->whereNumber('id')->name('item.update');
-        // Route::delete('/item/{id}', [ProductController::class, 'destroy'])->whereNumber('id')->name('item.destroy');
-    });
+        // Entries (POST / PUT / DELETE — soft delete only)
+        Route::post('/item', [ProductEntryController::class, 'store'])
+            ->name('item.store');
 
+        Route::put('/item/{product}', [ProductEntryController::class, 'update'])
+            ->whereUuid('product')
+            ->name('item.update');
+
+        Route::delete('/item/{product}', [ProductEntryController::class, 'destroy'])
+            ->whereUuid('product')
+            ->name('item.destroy');
+
+        Route::post('/{product}/batches', [ProductEntryController::class, 'storeBatch'])
+            ->whereUuid('product')
+            ->name('batches.store');
+
+        Route::put('/batches/{movement}', [ProductEntryController::class, 'updateBatch'])
+            ->whereUuid('movement')
+            ->name('batches.update');
+
+        Route::delete('/batches/{movement}', [ProductEntryController::class, 'destroyBatch'])
+            ->whereUuid('movement')
+            ->name('batches.destroy');
+    });
 
     Route::get('/inventory', [InventoryController::class, 'index'])
         ->name('inventory');
