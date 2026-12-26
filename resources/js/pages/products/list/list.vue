@@ -4,6 +4,8 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import MainLayout from '../../../layouts/main-layout.vue';
 import ProductsTable from './components/table.vue';
 import Paginator from './components/paginator.vue';
+import CreateProductModal from './modals/create-product.vue';
+
 
 defineOptions({
     layout: MainLayout,
@@ -26,6 +28,18 @@ const props = defineProps({
         type: Object,
         default: () => ({}),
     },
+
+    saveUrl: {
+        type: String,
+        default: '/products/item',
+    },
+
+    vatRate: {
+        type: Number,
+        default: 0,
+    },
+
+
 });
 
 // Fallback dataset so search, filters, sorting, pagination & delete work before wiring the DB
@@ -74,9 +88,18 @@ const deleting = ref(false);
 const deleteTarget = ref(null);
 const statusMessage = ref(null);
 
+const showCreateModal = ref(false);
+
+const onProductCreated = (productName) => {
+    showStatus('success', `"${productName}" saved to database.`);
+};
+
 let searchTimeout = null;
 
 const categoryOptions = computed(() => {
+    if (isUsingBackend.value) {
+        return Array.isArray(props.categories) ? props.categories : [];
+    }
     if (Array.isArray(props.categories) && props.categories.length > 0) {
         return props.categories;
     }
@@ -309,15 +332,17 @@ onBeforeUnmount(() => {
                 </p>
             </div>
 
-            <Link
-                href="/products/create"
-                class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition"
+           <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition cursor-pointer"
+                @click="showCreateModal = true"
             >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" d="M12 5v14M5 12h14" />
                 </svg>
                 Add Product
-            </Link>
+            </button>
+
         </div>
 
         <!-- Status banner -->
@@ -479,5 +504,15 @@ onBeforeUnmount(() => {
                 </div>
             </div>
         </div>
+        <!-- Create product modal -->
+        <CreateProductModal
+            :show="showCreateModal"
+            :categories="props.categories"
+            :vat-rate="vatRate"
+            :save-url="saveUrl"
+            @close="showCreateModal = false"
+            @created="onProductCreated"
+        />
+
     </div>
 </template>

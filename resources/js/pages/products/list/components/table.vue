@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue';
-import { Link } from '@inertiajs/vue3';
+import { Link, router } from '@inertiajs/vue3';
 
 defineProps({
     items: {
@@ -35,12 +35,13 @@ const formatPeso = (value) =>
         maximumFractionDigits: 2,
     });
 
-const getStockMeta = (stock) => {
-    const qty = Number(stock) || 0;
+const getStockMeta = (item) => {
+    const qty = Number(item.stock) || 0;
+    const reorderLevel = Number(item.reorder_level ?? 5);
     if (qty <= 0) {
         return { label: 'Out of Stock', classes: 'bg-red-50 text-red-700 border-red-200' };
     }
-    if (qty <= 5) {
+    if (qty <= reorderLevel) {
         return { label: 'Low Stock', classes: 'bg-amber-50 text-amber-700 border-amber-200' };
     }
     return { label: 'In Stock', classes: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
@@ -193,7 +194,8 @@ const getTaxMeta = (item) => {
                 <tr
                     v-for="item in items"
                     :key="item.id"
-                    class="hover:bg-gray-50/80 transition"
+                    class="hover:bg-gray-50/80 transition cursor-pointer"
+                    @click="router.visit(`/products/${item.id}`)"
                 >
                     <!-- Thumbnail + Name + SKU -->
                     <td class="px-4 py-3">
@@ -219,7 +221,13 @@ const getTaxMeta = (item) => {
                                 </svg>
                             </div>
                             <div class="min-w-0">
-                                <p class="font-semibold text-gray-900 truncate">{{ item.name }}</p>
+                                <Link
+                                    :href="`/products/${item.id}`"
+                                    class="block font-semibold text-gray-900 hover:text-blue-600 truncate"
+                                    @click.stop
+                                >
+                                    {{ item.name }}
+                                </Link>
                                 <p class="text-xs text-gray-400 font-mono">{{ item.sku }}</p>
                             </div>
                         </div>
@@ -246,15 +254,13 @@ const getTaxMeta = (item) => {
                     <!-- Stock -->
                     <td class="px-4 py-3 whitespace-nowrap">
                         <div class="flex items-center gap-2">
-                            <span class="font-semibold text-gray-800 w-7 tabular-nums">
-                                {{ item.stock ?? 0 }}
-                            </span>
                             <span
                                 class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium"
-                                :class="getStockMeta(item.stock).classes"
+                                :class="getStockMeta(item).classes"
                             >
-                                {{ getStockMeta(item.stock).label }}
+                                {{ getStockMeta(item).label }}
                             </span>
+
                         </div>
                     </td>
 
@@ -272,9 +278,10 @@ const getTaxMeta = (item) => {
                     <td class="px-4 py-3 text-right whitespace-nowrap">
                         <div class="inline-flex items-center gap-1.5">
                             <Link
-                                :href="`/products/${item.id}/edit`"
+                                :href="`/products/${item.id}`"
                                 title="Edit product"
                                 class="inline-flex items-center justify-center rounded-lg border border-gray-200 p-1.5 text-gray-500 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 transition"
+                                @click.stop
                             >
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l2.651 2.651M7.5 19.5l-4 1 1-4L15.862 5.487a1.875 1.875 0 112.651 2.651L7.5 19.5z" />
@@ -285,7 +292,7 @@ const getTaxMeta = (item) => {
                                 type="button"
                                 title="Delete product"
                                 class="inline-flex items-center justify-center rounded-lg border border-gray-200 p-1.5 text-gray-500 hover:border-red-300 hover:bg-red-50 hover:text-red-600 transition cursor-pointer"
-                                @click="emit('delete', item)"
+                                @click.stop="emit('delete', item)"
                             >
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m-7 0v12a1 1 0 001 1h6a1 1 0 001-1V7" />
