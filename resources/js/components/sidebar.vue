@@ -5,7 +5,6 @@ import { Link } from '@inertiajs/vue3';
 import DashboardIcon from './sidebar-svgs/dashboard.vue';
 import PosIcon from './sidebar-svgs/pos.vue';
 import ProductsIcon from './sidebar-svgs/products.vue';
-import InventoryIcon from './sidebar-svgs/inventory.vue';
 import HistoryIcon from './sidebar-svgs/history.vue';
 import CreditIcon from './sidebar-svgs/credit.vue';
 import ReportsIcon from './sidebar-svgs/reports.vue';
@@ -41,7 +40,6 @@ const menuItems = [
         activePrefixes: ['/products/list', '/products/item'],
         icon: ProductsIcon,
     },
-    { name: 'Inventory', path: '/inventory', icon: InventoryIcon },
     { name: 'Transaction History', path: '/transactions', icon: HistoryIcon },
     { name: 'Utang', path: '/credits', icon: CreditIcon },
     { name: 'Reports', path: '/reports', icon: ReportsIcon },

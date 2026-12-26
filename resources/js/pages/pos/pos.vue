@@ -10,13 +10,10 @@ defineOptions({
 });
 
 const props = defineProps({
-    // Pass a Laravel paginator object from your controller:
-    // Item::query()->paginate(12)
     products: {
         type: Object,
         default: null,
     },
-    // Current search filter echoed back from backend (optional)
     filters: {
         type: Object,
         default: () => ({ search: '' }),
@@ -26,16 +23,19 @@ const props = defineProps({
         type: Number,
         default: 0.12,
     },
+    creditCustomers: {
+        type: Array,
+        default: null,
+    },
 });
 
-// Fallback mock items so you can test the UI & lazy scrolling before wiring the DB
 const MOCK_PRODUCTS = [
     { id: 1, sku: 'NDL-001', name: 'Lucky Me! Pancit Canton Original', category: 'Noodles', price: 15, stock: 48, image: null },
     { id: 2, sku: 'NDL-002', name: 'Lucky Me! Pancit Canton Chilimansi', category: 'Noodles', price: 15, stock: 36, image: null },
     { id: 3, sku: 'NDL-003', name: 'Lucky Me! Instant Mami Beef', category: 'Noodles', price: 12, stock: 30, image: null },
     { id: 4, sku: 'BEV-001', name: 'Coca-Cola Mismo 290ml', category: 'Beverages', price: 18, stock: 24, image: null },
     { id: 5, sku: 'BEV-002', name: 'Sprite Mismo 290ml', category: 'Beverages', price: 18, stock: 18, image: null },
-    { id: 6, sku: 'BEV-003', name: 'Nature\'s Spring 500ml', category: 'Beverages', price: 15, stock: 40, image: null },
+    { id: 6, sku: 'BEV-003', name: "Nature's Spring 500ml", category: 'Beverages', price: 15, stock: 40, image: null },
     { id: 7, sku: 'COF-001', name: 'Kopiko Blanca Twin Pack', category: 'Coffee', price: 15, stock: 50, image: null },
     { id: 8, sku: 'COF-002', name: 'Nescafe 3-in-1 Original Twin', category: 'Coffee', price: 15, stock: 44, image: null },
     { id: 9, sku: 'COF-003', name: 'Great Taste White Twin Pack', category: 'Coffee', price: 15, stock: 4, image: null },
@@ -78,7 +78,6 @@ const getFilteredMock = () => {
     );
 };
 
-// Sync items from Laravel paginator (append on page > 1, replace on page 1)
 watch(
     () => props.products,
     (paginated) => {
@@ -95,7 +94,6 @@ watch(
     { immediate: true }
 );
 
-// Initial mock load
 if (!isUsingBackend.value) {
     loadedItems.value = getFilteredMock().slice(0, PAGE_SIZE);
 }
@@ -115,7 +113,6 @@ const cartQuantities = computed(() => {
     return map;
 });
 
-// Debounced search
 watch(search, (newVal) => {
     clearTimeout(searchTimeout);
     searchTimeout = setTimeout(() => {
@@ -161,7 +158,6 @@ const loadMore = () => {
         return;
     }
 
-    // Simulated async pagination for mock mode
     mockLoadTimeout = setTimeout(() => {
         mockPage.value += 1;
         loadedItems.value = getFilteredMock().slice(0, mockPage.value * PAGE_SIZE);
@@ -169,7 +165,6 @@ const loadMore = () => {
     }, 250);
 };
 
-// Cart actions
 const addToCart = (item) => {
     if (item.stock !== undefined && item.stock <= 0) return;
 
@@ -215,7 +210,6 @@ const handleProcessPayment = (payload) => {
     if (processing.value) return;
 
     if (!isUsingBackend.value) {
-        // Mock checkout flow: deduct local stock & clear cart
         processing.value = true;
         setTimeout(() => {
             for (const line of payload.items) {
@@ -227,10 +221,16 @@ const handleProcessPayment = (payload) => {
             console.log('POS checkout payload:', payload);
             cart.value = [];
             processing.value = false;
-            showStatus(
-                'success',
-                `Payment processed (₱ ${payload.summary.total_payable.toFixed(2)}). Change: ₱ ${payload.change.toFixed(2)}`
-            );
+
+            const customerName = payload.credit_customer?.name ?? 'customer';
+            const message =
+                payload.payment_method === 'credit'
+                    ? `Utang recorded (₱ ${payload.credit_amount.toFixed(2)}) for ${customerName}.`
+                    : payload.credit_amount > 0
+                      ? `Payment processed. Utang: ₱ ${payload.credit_amount.toFixed(2)} (${customerName}). Change: ₱ ${payload.change.toFixed(2)}`
+                      : `Payment processed (₱ ${payload.summary.total_payable.toFixed(2)}). Change: ₱ ${payload.change.toFixed(2)}`;
+
+            showStatus('success', message);
         }, 400);
         return;
     }
@@ -294,6 +294,7 @@ onBeforeUnmount(() => {
                 class="xl:col-span-1 xl:sticky xl:top-6"
                 :cart="cart"
                 :vat-rate="vatRate"
+                :credit-customers="creditCustomers"
                 :processing="processing"
                 @update-qty="updateQty"
                 @remove-item="removeFromCart"

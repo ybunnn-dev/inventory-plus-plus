@@ -1,5 +1,7 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue';
+import CartItems from './cart-items.vue';
+import CreditCustomerSelect from './credit-customer-select.vue';
 
 const props = defineProps({
     cart: {
@@ -14,27 +16,38 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    creditCustomers: {
+        type: Array,
+        default: null,
+    },
 });
 
 const emit = defineEmits(['update-qty', 'remove-item', 'process-payment']);
 
+const paymentOptions = [
+    { value: 'cash', label: 'Cash' },
+    { value: 'gcash', label: 'GCash' },
+    { value: 'paymaya', label: 'PayMaya' },
+    { value: 'credit', label: 'Credit (Utang)' },
+];
+
+const splitOptions = [
+    { key: 'cash', label: 'Cash Amount', refPlaceholder: null },
+    { key: 'gcash', label: 'GCash Amount', refPlaceholder: 'GCash Reference No. *' },
+    { key: 'paymaya', label: 'PayMaya Amount', refPlaceholder: 'PayMaya Reference No. *' },
+    { key: 'credit', label: 'Credit (Utang) Amount', refPlaceholder: null },
+];
+
 const isSplitPayment = ref(false);
-const paymentMethod = ref('cash'); // 'cash' | 'gcash' | 'paymaya'
+const paymentMethod = ref('cash'); // 'cash' | 'gcash' | 'paymaya' | 'credit'
 const amountReceived = ref('');
 const referenceNo = ref('');
+const selectedCustomer = ref(null);
 
-const split = reactive({
-    cash: '',
-    gcash: '',
-    paymaya: '',
-});
+const split = reactive({ cash: '', gcash: '', paymaya: '', credit: '' });
+const splitRefs = reactive({ gcash: '', paymaya: '' });
 
-const splitRefs = reactive({
-    gcash: '',
-    paymaya: '',
-});
-
-// Convert to integer centavos to avoid floating-point comparison issues
+// Integer centavos prevent floating-point drift on payment comparisons
 const toCents = (val) => Math.round((Number(val) || 0) * 100);
 
 const formatPeso = (val) =>
@@ -44,17 +57,14 @@ const formatPeso = (val) =>
     });
 
 const methodLabel = computed(() => {
-    if (paymentMethod.value === 'gcash') return 'GCash';
-    if (paymentMethod.value === 'paymaya') return 'PayMaya';
-    return 'Cash';
+    return paymentOptions.find((o) => o.value === paymentMethod.value)?.label ?? 'Cash';
 });
 
 const isSingleEwallet = computed(
     () => !isSplitPayment.value && (paymentMethod.value === 'gcash' || paymentMethod.value === 'paymaya')
 );
-
-const totalUnits = computed(() =>
-    props.cart.reduce((sum, item) => sum + (Number(item.qty) || 0), 0)
+const isSingleCredit = computed(
+    () => !isSplitPayment.value && paymentMethod.value === 'credit'
 );
 
 const vatPercent = computed(() => Math.round(props.vatRate * 100));
@@ -66,28 +76,20 @@ const vatBreakdown = computed(() => {
 
     for (const item of props.cart) {
         const lineTotal = (Number(item.price) || 0) * (Number(item.qty) || 0);
-        if (item.is_zero_rated) {
-            zeroRatedSales += lineTotal;
-        } else if (item.is_vat_exempt) {
-            vatExemptSales += lineTotal;
-        } else {
-            grossVatable += lineTotal;
-        }
+        if (item.is_zero_rated) zeroRatedSales += lineTotal;
+        else if (item.is_vat_exempt) vatExemptSales += lineTotal;
+        else grossVatable += lineTotal;
     }
 
     const totalVatInclusive = grossVatable + zeroRatedSales + vatExemptSales;
-
-    let vatableSales = 0;
-    let vatAmount = 0;
-
-    if (props.vatRate > 0) {
-        vatableSales = Math.round((grossVatable / (1 + props.vatRate)) * 100) / 100;
-        vatAmount = Math.round((grossVatable - vatableSales) * 100) / 100;
-    } else {
-        vatableSales = grossVatable;
-        vatAmount = 0;
-    }
-
+    const vatableSales =
+        props.vatRate > 0
+            ? Math.round((grossVatable / (1 + props.vatRate)) * 100) / 100
+            : grossVatable;
+    const vatAmount =
+        props.vatRate > 0
+            ? Math.round((grossVatable - vatableSales) * 100) / 100
+            : 0;
     const netOfVat = Math.round((totalVatInclusive - vatAmount) * 100) / 100;
 
     return {
@@ -102,23 +104,42 @@ const vatBreakdown = computed(() => {
 });
 
 const totalPayableCents = computed(() => toCents(vatBreakdown.value.totalPayable));
-
-// Single payment calculations
 const singleReceivedCents = computed(() => toCents(amountReceived.value));
 
-// Split payment calculations
 const splitCashCents = computed(() => toCents(split.cash));
 const splitGcashCents = computed(() => toCents(split.gcash));
 const splitPaymayaCents = computed(() => toCents(split.paymaya));
-const splitNonCashCents = computed(() => splitGcashCents.value + splitPaymayaCents.value);
+const splitCreditCents = computed(() => toCents(split.credit));
+const splitNonCashCents = computed(
+    () => splitGcashCents.value + splitPaymayaCents.value + splitCreditCents.value
+);
 const splitTotalCents = computed(() => splitCashCents.value + splitNonCashCents.value);
-
-const splitRemaining = computed(() =>
-    Math.max(0, totalPayableCents.value - splitTotalCents.value) / 100
+const splitRemaining = computed(
+    () => Math.max(0, totalPayableCents.value - splitTotalCents.value) / 100
 );
 
+const requiresCreditCustomer = computed(
+    () => isSingleCredit.value || (isSplitPayment.value && splitCreditCents.value > 0)
+);
+
+const creditAmountCents = computed(() => {
+    if (isSingleCredit.value) return totalPayableCents.value;
+    if (isSplitPayment.value) return splitCreditCents.value;
+    return 0;
+});
+
+const creditLimitExceeded = computed(() => {
+    const customer = selectedCustomer.value;
+    if (!customer || creditAmountCents.value <= 0) return false;
+    if (customer.credit_limit === null || customer.credit_limit === undefined || customer.credit_limit === '') {
+        return false;
+    }
+    const availableCents = Math.max(0, toCents(customer.credit_limit) - toCents(customer.current_balance));
+    return creditAmountCents.value > availableCents;
+});
+
 const changeAmount = computed(() => {
-    if (totalPayableCents.value === 0) return 0;
+    if (totalPayableCents.value === 0 || isSingleCredit.value) return 0;
     if (isSplitPayment.value) {
         if (splitNonCashCents.value > totalPayableCents.value) return 0;
         return Math.max(0, splitTotalCents.value - totalPayableCents.value) / 100;
@@ -126,33 +147,32 @@ const changeAmount = computed(() => {
     return Math.max(0, singleReceivedCents.value - totalPayableCents.value) / 100;
 });
 
-const singleEwalletMismatch = computed(() => {
-    if (!isSingleEwallet.value || amountReceived.value === '') return false;
-    return singleReceivedCents.value !== totalPayableCents.value;
-});
+const singleEwalletMismatch = computed(
+    () => isSingleEwallet.value && amountReceived.value !== '' && singleReceivedCents.value !== totalPayableCents.value
+);
 
 const splitNonCashExceeded = computed(
     () => isSplitPayment.value && splitNonCashCents.value > totalPayableCents.value
 );
 
 const canProcess = computed(() => {
-    if (props.processing || props.cart.length === 0 || totalPayableCents.value <= 0) {
-        return false;
-    }
+    if (props.processing || props.cart.length === 0 || totalPayableCents.value <= 0) return false;
 
     if (isSplitPayment.value) {
         if (splitNonCashCents.value > totalPayableCents.value) return false;
         if (splitTotalCents.value < totalPayableCents.value) return false;
         if (splitGcashCents.value > 0 && !splitRefs.gcash.trim()) return false;
         if (splitPaymayaCents.value > 0 && !splitRefs.paymaya.trim()) return false;
+        if (splitCreditCents.value > 0 && (!selectedCustomer.value || creditLimitExceeded.value)) return false;
         return true;
     }
 
+    if (isSingleCredit.value) {
+        return Boolean(selectedCustomer.value) && !creditLimitExceeded.value;
+    }
+
     if (isSingleEwallet.value) {
-        return (
-            singleReceivedCents.value === totalPayableCents.value &&
-            referenceNo.value.trim().length > 0
-        );
+        return singleReceivedCents.value === totalPayableCents.value && referenceNo.value.trim().length > 0;
     }
 
     return singleReceivedCents.value >= totalPayableCents.value;
@@ -164,21 +184,22 @@ const resetPayment = () => {
     split.cash = '';
     split.gcash = '';
     split.paymaya = '';
+    split.credit = '';
     splitRefs.gcash = '';
     splitRefs.paymaya = '';
+    selectedCustomer.value = null;
 };
 
 const selectSingleMethod = (method) => {
     isSplitPayment.value = false;
     paymentMethod.value = method;
-    amountReceived.value = '';
-    referenceNo.value = '';
+    resetPayment();
 };
 
-watch(isSplitPayment, () => {
-    resetPayment();
+watch(isSplitPayment, resetPayment);
+watch(requiresCreditCustomer, (needed) => {
+    if (!needed) selectedCustomer.value = null;
 });
-
 watch(
     () => props.cart.length,
     (len) => {
@@ -189,37 +210,27 @@ watch(
 const submitPayment = () => {
     if (!canProcess.value) return;
 
+    const customer = selectedCustomer.value;
+    const customerPayload = customer
+        ? { id: customer.id, name: customer.name, phone: customer.phone ?? customer.contact_no ?? null }
+        : null;
+
     const payments = isSplitPayment.value
         ? [
-              ...(splitCashCents.value > 0
-                  ? [{ method: 'cash', amount: splitCashCents.value / 100, reference_no: null }]
-                  : []),
-              ...(splitGcashCents.value > 0
-                  ? [
-                        {
-                            method: 'gcash',
-                            amount: splitGcashCents.value / 100,
-                            reference_no: splitRefs.gcash.trim(),
-                        },
-                    ]
-                  : []),
-              ...(splitPaymayaCents.value > 0
-                  ? [
-                        {
-                            method: 'paymaya',
-                            amount: splitPaymayaCents.value / 100,
-                            reference_no: splitRefs.paymaya.trim(),
-                        },
-                    ]
-                  : []),
-          ]
-        : [
-              {
-                  method: paymentMethod.value,
-                  amount: singleReceivedCents.value / 100,
-                  reference_no: isSingleEwallet.value ? referenceNo.value.trim() : null,
-              },
-          ];
+              splitCashCents.value > 0 && { method: 'cash', amount: splitCashCents.value / 100, reference_no: null },
+              splitGcashCents.value > 0 && { method: 'gcash', amount: splitGcashCents.value / 100, reference_no: splitRefs.gcash.trim() },
+              splitPaymayaCents.value > 0 && { method: 'paymaya', amount: splitPaymayaCents.value / 100, reference_no: splitRefs.paymaya.trim() },
+              splitCreditCents.value > 0 && { method: 'credit', amount: splitCreditCents.value / 100, reference_no: null, customer_id: customer.id },
+          ].filter(Boolean)
+        : isSingleCredit.value
+          ? [{ method: 'credit', amount: totalPayableCents.value / 100, reference_no: null, customer_id: customer.id }]
+          : [{ method: paymentMethod.value, amount: singleReceivedCents.value / 100, reference_no: isSingleEwallet.value ? referenceNo.value.trim() : null }];
+
+    const tenderedCents = isSplitPayment.value
+        ? splitCashCents.value + splitGcashCents.value + splitPaymayaCents.value
+        : isSingleCredit.value
+          ? 0
+          : singleReceivedCents.value;
 
     emit('process-payment', {
         items: props.cart.map((item) => ({
@@ -233,9 +244,10 @@ const submitPayment = () => {
         is_split_payment: isSplitPayment.value,
         payment_method: isSplitPayment.value ? 'split' : paymentMethod.value,
         payments,
-        amount_received: isSplitPayment.value
-            ? splitTotalCents.value / 100
-            : singleReceivedCents.value / 100,
+        amount_received: tenderedCents / 100,
+        credit_amount: creditAmountCents.value / 100,
+        credit_customer_id: creditAmountCents.value > 0 ? customer.id : null,
+        credit_customer: creditAmountCents.value > 0 ? customerPayload : null,
         change: changeAmount.value,
         summary: {
             vatable_sales: vatBreakdown.value.vatableSales,
@@ -255,83 +267,13 @@ const submitPayment = () => {
     <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm flex flex-col gap-3">
         <h2 class="text-xl font-bold text-gray-900">Payment Summary</h2>
 
-        <!-- Selected items box -->
-        <div
-            v-if="cart.length === 0"
-            class="rounded-lg border border-dashed border-gray-300 px-4 py-10 text-center text-sm text-gray-400"
-        >
-            No items selected yet.
-        </div>
+        <CartItems
+            :cart="cart"
+            @update-qty="emit('update-qty', $event)"
+            @remove-item="emit('remove-item', $event)"
+        />
 
-        <div
-            v-else
-            class="max-h-56 overflow-y-auto rounded-lg border border-gray-200 divide-y divide-gray-100 px-3"
-        >
-            <div
-                v-for="item in cart"
-                :key="item.id"
-                class="py-2.5 flex flex-col gap-1.5"
-            >
-                <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                        <p class="text-sm font-medium text-gray-800 leading-tight truncate">
-                            {{ item.name }}
-                        </p>
-                        <p class="text-xs text-gray-400">
-                            ₱ {{ formatPeso(item.price) }} each
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        aria-label="Remove item"
-                        class="text-gray-300 hover:text-red-500 p-0.5 shrink-0"
-                        @click="emit('remove-item', item.id)"
-                    >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
-                </div>
-
-                <div class="flex items-center justify-between gap-2">
-                    <div class="inline-flex items-center rounded-md border border-gray-300 overflow-hidden">
-                        <button
-                            type="button"
-                            class="w-7 h-7 flex items-center justify-center text-gray-600 hover:bg-gray-100 text-sm font-bold"
-                            @click="emit('update-qty', { id: item.id, qty: item.qty - 1 })"
-                        >
-                            −
-                        </button>
-                        <input
-                            type="number"
-                            min="1"
-                            :max="item.stock"
-                            :value="item.qty"
-                            class="w-10 h-7 text-center text-xs font-semibold text-gray-800 border-x border-gray-200 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                            @change="emit('update-qty', { id: item.id, qty: $event.target.value })"
-                        />
-                        <button
-                            type="button"
-                            :disabled="item.stock !== undefined && item.qty >= item.stock"
-                            class="w-7 h-7 flex items-center justify-center text-gray-600 hover:bg-gray-100 text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed"
-                            @click="emit('update-qty', { id: item.id, qty: item.qty + 1 })"
-                        >
-                            +
-                        </button>
-                    </div>
-
-                    <span class="text-sm font-semibold text-gray-900">
-                        ₱ {{ formatPeso(item.price * item.qty) }}
-                    </span>
-                </div>
-            </div>
-        </div>
-
-        <p class="text-xs text-gray-500 border-b border-gray-200 pb-2.5">
-            {{ totalUnits }} {{ totalUnits === 1 ? 'item' : 'items' }} selected
-        </p>
-
-        <!-- VAT price breakdown (no discount section) -->
+        <!-- VAT price breakdown -->
         <div class="flex flex-col gap-1.5 text-sm text-gray-600">
             <div class="flex justify-between">
                 <span>VATable Sales</span>
@@ -377,7 +319,7 @@ const submitPayment = () => {
         <div class="flex flex-col gap-2.5 pt-1">
             <span class="text-sm font-semibold text-gray-800">Form of Payment:</span>
 
-            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-gray-700">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-700">
                 <label class="inline-flex items-center gap-2 cursor-pointer">
                     <input
                         v-model="isSplitPayment"
@@ -388,11 +330,7 @@ const submitPayment = () => {
                 </label>
 
                 <label
-                    v-for="opt in [
-                        { value: 'cash', label: 'Cash' },
-                        { value: 'gcash', label: 'GCash' },
-                        { value: 'paymaya', label: 'PayMaya' },
-                    ]"
+                    v-for="opt in paymentOptions"
                     :key="opt.value"
                     class="inline-flex items-center gap-1.5 cursor-pointer"
                 >
@@ -414,6 +352,10 @@ const submitPayment = () => {
                     For GCash/Maya payments, enter the exact total amount payable in the Amount Received field.
                 </p>
 
+                <p v-if="isSingleCredit" class="text-xs text-amber-600 font-medium leading-snug">
+                    The full total amount payable will be recorded as credit (utang) under the selected customer.
+                </p>
+
                 <div v-if="isSingleEwallet" class="flex flex-col gap-1">
                     <label class="text-xs font-semibold text-gray-700">
                         Reference No. <span class="text-red-500">*</span>
@@ -426,7 +368,7 @@ const submitPayment = () => {
                     />
                 </div>
 
-                <div class="flex flex-col gap-1">
+                <div v-if="!isSingleCredit" class="flex flex-col gap-1">
                     <label class="text-xs font-semibold text-gray-700">Amount Received</label>
                     <div class="relative">
                         <span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₱</span>
@@ -449,30 +391,12 @@ const submitPayment = () => {
             <!-- Split payment inputs -->
             <template v-else>
                 <div class="flex flex-col gap-2.5 rounded-lg border border-gray-200 bg-gray-50 p-3">
-                    <!-- Cash -->
-                    <div class="flex flex-col gap-1">
-                        <label class="text-xs font-semibold text-gray-700">Cash Amount</label>
+                    <div v-for="field in splitOptions" :key="field.key" class="flex flex-col gap-1">
+                        <label class="text-xs font-semibold text-gray-700">{{ field.label }}</label>
                         <div class="relative">
                             <span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₱</span>
                             <input
-                                v-model="split.cash"
-                                type="number"
-                                inputmode="decimal"
-                                step="0.01"
-                                min="0"
-                                placeholder="0.00"
-                                class="w-full rounded-lg border border-gray-300 bg-white pl-7 pr-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-                            />
-                        </div>
-                    </div>
-
-                    <!-- GCash -->
-                    <div class="flex flex-col gap-1">
-                        <label class="text-xs font-semibold text-gray-700">GCash Amount</label>
-                        <div class="relative">
-                            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₱</span>
-                            <input
-                                v-model="split.gcash"
+                                v-model="split[field.key]"
                                 type="number"
                                 inputmode="decimal"
                                 step="0.01"
@@ -482,34 +406,10 @@ const submitPayment = () => {
                             />
                         </div>
                         <input
-                            v-if="splitGcashCents > 0"
-                            v-model="splitRefs.gcash"
+                            v-if="field.refPlaceholder && toCents(split[field.key]) > 0"
+                            v-model="splitRefs[field.key]"
                             type="text"
-                            placeholder="GCash Reference No. *"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
-                        />
-                    </div>
-
-                    <!-- PayMaya -->
-                    <div class="flex flex-col gap-1">
-                        <label class="text-xs font-semibold text-gray-700">PayMaya Amount</label>
-                        <div class="relative">
-                            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">₱</span>
-                            <input
-                                v-model="split.paymaya"
-                                type="number"
-                                inputmode="decimal"
-                                step="0.01"
-                                min="0"
-                                placeholder="0.00"
-                                class="w-full rounded-lg border border-gray-300 bg-white pl-7 pr-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-                            />
-                        </div>
-                        <input
-                            v-if="splitPaymayaCents > 0"
-                            v-model="splitRefs.paymaya"
-                            type="text"
-                            placeholder="PayMaya Reference No. *"
+                            :placeholder="field.refPlaceholder"
                             class="w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
                         />
                     </div>
@@ -521,7 +421,7 @@ const submitPayment = () => {
                         </span>
                     </div>
                     <p v-if="splitNonCashExceeded" class="text-xs text-red-500">
-                        GCash/PayMaya total cannot exceed total amount payable.
+                        GCash/PayMaya/Credit total cannot exceed total amount payable.
                     </p>
                     <p v-else-if="splitRemaining > 0 && cart.length > 0" class="text-xs text-amber-600 font-medium">
                         Remaining: ₱ {{ formatPeso(splitRemaining) }}
@@ -529,14 +429,24 @@ const submitPayment = () => {
                 </div>
             </template>
 
-            <!-- Change -->
-            <p class="text-sm font-semibold text-gray-800">
+            <CreditCustomerSelect
+                v-if="requiresCreditCustomer"
+                v-model="selectedCustomer"
+                :customers="creditCustomers"
+                :credit-amount="creditAmountCents / 100"
+                :credit-limit-exceeded="creditLimitExceeded"
+            />
+
+            <p v-if="isSingleCredit" class="text-sm font-semibold text-gray-800">
+                Charged to Utang :
+                <span class="text-amber-600 font-bold">₱ {{ formatPeso(vatBreakdown.totalPayable) }}</span>
+            </p>
+            <p v-else class="text-sm font-semibold text-gray-800">
                 Change :
                 <span class="text-emerald-600 font-bold">₱ {{ formatPeso(changeAmount) }}</span>
             </p>
         </div>
 
-        <!-- Submit button (no Float Transaction button) -->
         <button
             type="button"
             :disabled="!canProcess"
@@ -548,7 +458,13 @@ const submitPayment = () => {
             "
             @click="submitPayment"
         >
-            {{ processing ? 'Processing...' : 'Process Payment' }}
+            {{
+                processing
+                    ? 'Processing...'
+                    : isSingleCredit
+                      ? 'Record Credit (Utang)'
+                      : 'Process Payment'
+            }}
         </button>
     </div>
 </template>
